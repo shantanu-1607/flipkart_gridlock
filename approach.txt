@@ -1,0 +1,40 @@
+APPROACH — Traffic Demand Prediction
+=====================================
+
+PROBLEM
+Predict normalized traffic demand (0-1) given geohash, timestamp, weather,
+and road attributes. Score = max(0, 100 * R²).
+
+FEATURE ENGINEERING
+- Geohash decoded to lat/lon via base32 binary bisection (no external library)
+- Timestamp → minutes-since-midnight, hour, 30-min bucket, 15-min quarter
+- Cyclical sin/cos encoding for minute and hour
+- Peak-hour flags: morning rush (7-10), evening rush (16-20), night (22-5)
+- Categorical one-hot: RoadType, Weather; binary: LargeVehicles, Landmarks
+- 20+ interaction features: temp×hour, lanes×road, lat×lon, rush×lanes, etc.
+- Temperature imputed by geohash+hour median → geohash median → global median
+- Frequency encoding for geohash, prefix5, prefix4
+- Smoothed OOF target encoding (5-fold, leak-free) for 17 categorical/compound
+  columns including geohash, hour, gh_hour, gh_weather, gh_road, etc.
+- OOF aggregation features: demand std, quantiles (q10/q25/q50/q75/q90),
+  max/min/range per geohash; median/std per (geohash, hour) and (geohash, bucket)
+- Spatial neighbor feature: average demand of 5 nearest geohashes by GPS
+  distance (haversine BallTree), computed OOF to avoid self-leakage
+Total features: 89
+
+MODEL
+4-model ensemble trained on full data (day-48 + day-49):
+- XGBoost (6000 trees, lr=0.012, depth=8, early stopping)
+- LightGBM (6000 trees, lr=0.012, 127 leaves, early stopping)
+- CatBoost (6000 iterations, lr=0.012, depth=8, early stopping)
+- ExtraTrees (500 trees, depth=22, min_leaf=4)
+5-fold CV (seed 202, different from TE seed 42 to avoid cross-contamination).
+Sample weight = 1 + 5 * demand (upweights the 6% of rows that drive 77% of R²).
+Ensemble: simple mean of 4 model predictions.
+
+VALIDATION
+Day-49-subset OOF R²: 0.9508 (honest leaderboard proxy — each day-49 row
+is predicted by a model trained on day-48 + the other 80% of day-49 rows).
+
+TOOLS
+Python 3.12, scikit-learn, XGBoost, LightGBM, CatBoost, pandas, numpy

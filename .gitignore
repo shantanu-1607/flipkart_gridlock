@@ -1,0 +1,17 @@
+# Python virtual environment
+f_env/
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
+# Jupyter
+.ipynb_checkpoints/
+traffic_pred.ipynb.bak
+
+# Large / generated artifacts
+source_files.zip
+
+# OS
+.DS_Store
