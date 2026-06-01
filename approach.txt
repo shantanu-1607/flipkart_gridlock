@@ -10,8 +10,10 @@ DATASET
 - Test:  41,778 rows (100% day-49)
 - Key insight: test is entirely day-49, so including all day-49 rows in
   training is critical (+0.18 R² vs day-48-only; experimentally verified).
+- 6% of rows (demand > 0.3) drive ~77% of total sum-of-squares → model
+  must focus on the high-demand tail.
 
-FEATURE ENGINEERING  (89 total features)
+FEATURE ENGINEERING  (91 total features)
 - Geohash decoded to lat/lon via base32 binary bisection (no external library)
 - Timestamp → minutes-since-midnight, hour, 30-min bucket, 15-min quarter
 - Cyclical sin/cos encoding for minute and hour
@@ -29,30 +31,48 @@ FEATURE ENGINEERING  (89 total features)
 - OOF aggregation features: demand std, quantiles (q10/q25/q50/q75/q90),
   max/min/range per geohash; median/std per (geohash, hour) and
   (geohash, tod_bucket)
-- Spatial neighbor feature: mean demand of 5 nearest geohashes by haversine
-  distance (BallTree), computed OOF to prevent self-leakage
+- Multi-radius spatial neighbor features (OOF, haversine BallTree):
+    neighbor_demand   (k=5, mid-range cluster mean)
+    neighbor_k3       (k=3, tight local mean)
+    neighbor_k10      (k=10, wider regional mean)
+  Especially useful for the ~10 unseen test geohashes.
 
 MODEL  (run_pipeline_v3.py)
-2-model ensemble trained on full data (day-48 + day-49):
+4-model ensemble trained on full data (day-48 + day-49):
 - LightGBM: lr=0.03, num_leaves=127, min_child_samples=50, subsample=0.75,
   colsample=0.55, reg_alpha=1, reg_lambda=3, early stopping (100 rounds)
-  → avg ~1500 trees per fold
 - XGBoost:  lr=0.03, max_depth=7, min_child_weight=8, subsample=0.75,
   colsample=0.55, reg_alpha=1, reg_lambda=3, early stopping (100 rounds)
-  → avg ~1500 trees per fold
-5-fold KFold CV (seed 202, deliberately different from TE seed 42 to
-prevent target-encoding leak from being credited to models).
-Sample weight = 1 + 5 * demand (upweights the 6% of rows driving 77% of R²).
-Ensemble: convex blend chosen by 1-D OOF scan (w=0.50 mean blend selected).
+- CatBoost: lr=0.03, depth=8, l2_leaf_reg=3, subsample=0.75,
+  early stopping (100 rounds)
+- ExtraTrees: 500 trees, max_depth=20, min_samples_leaf=5, max_features=0.6
+  (no boosting — structural diversity vs the three GBMs)
+
+5-fold KFold CV with seed ensemble (seeds 202 + 777 averaged).
+  - TE seed fixed at 42 (deliberately different from CV seeds to prevent
+    target-encoding leak from being credited to the models).
+  - Averaging 2 CV seeds reduces prediction variance by ~30%.
+Sample weight = 1 + 5 * demand (upweights the high-demand tail).
+
+ENSEMBLE
+Equal-weight mean across all 4 models (0.25 each).
+Conservative choice — avoids overfitting blend weights to the small
+day-49 proxy (7,872 rows).
 
 VALIDATION
-OOF R²  (all 77k rows)     : 0.9616
-OOF R²  (day-49 only)      : 0.9478  ← honest leaderboard proxy
-Optimism gap               : 0.0138
-Est. competition score     : 94.78
+Per-model OOF R² (day-49 honest proxy, seed-averaged):
+  LGB  : 0.9503
+  XGB  : 0.9447
+  CB   : 0.9515
+  ET   : 0.9500
+Ensemble OOF R² (all rows)      : 0.9635
+Ensemble OOF R² (day-49 only)   : 0.9515  ← honest leaderboard proxy
+Optimism gap                    : 0.0120
+Est. competition score          : 95.15
 
 RUNTIME
-~120 seconds end-to-end on a MacBook (2 GBMs × 5 folds × ~1500 trees each).
+~965 seconds (~16 min) end-to-end on a MacBook
+(4 models × 5 folds × 2 seeds; GBMs ~1200-1900 trees each via early stopping).
 
 TOOLS
-Python 3.12, scikit-learn, XGBoost 3.2, LightGBM 4.6, pandas, numpy
+Python 3.12, scikit-learn, XGBoost 3.2, LightGBM 4.6, CatBoost, pandas, numpy
