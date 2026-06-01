@@ -8,10 +8,10 @@ __pycache__/
 
 # Jupyter
 .ipynb_checkpoints/
-traffic_pred.ipynb.bak
 
-# Large / generated artifacts
-source_files.zip
+# Competition data & output (not for public repo)
+dataset/
+submission.csv
 
 # OS
 .DS_Store
